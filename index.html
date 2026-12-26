@@ -118,12 +118,11 @@ button:disabled{opacity:.45;cursor:default}
 .dlr{display:block;font-size:15px;margin-top:2px}.dlr strong{color:var(--win)}
 .lnk{min-height:32px;padding:0 6px;background:none;color:var(--win);text-decoration:underline;font-size:14px}
 #pin i{display:inline-block;font-style:normal;font-size:10px;line-height:14px;padding:0 4px;margin-right:3px;border-radius:4px;background:var(--gold);color:#2a1700;vertical-align:2px}
-.prow{display:grid;grid-template-columns:22px minmax(0,1fr) 44px 44px 44px;gap:6px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
-.prow .no{color:var(--mut);font-size:14px}
-.prow .nm{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.prow .nm small{font-size:12px;color:var(--win);margin-left:6px}
-.prow button{padding:0;background:var(--line);font-size:18px}
-.prow .gap{display:block}
+thead th:not(.rd){touch-action:pan-y;cursor:grab}
+thead th .pname{touch-action:pan-y}
+table.dragging td,table.dragging th{transition:transform .15s}
+table.dragging .lift{transition:none;position:relative;z-index:3;background:var(--gold2);box-shadow:0 0 0 2px var(--gold)}
+table.dragging{cursor:grabbing;user-select:none;-webkit-user-select:none}
 #fx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:20}
 [hidden]{display:none!important}
 @media(max-width:600px){.banner{flex-wrap:wrap}.lead{margin-left:0;text-align:left;width:100%}th.rd,td.rd{width:46px;padding-left:8px}td.rd{font-size:12px}.pname,.ro{font-size:13px}td input{font-size:16px}tfoot td{font-size:18px}}
@@ -137,7 +136,7 @@ button:disabled{opacity:.45;cursor:default}
     <h1><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18 2 7l5 4 5-7 5 7 5-4-1 11z" fill="#f4c542" stroke="#2a1700" stroke-width="1"/><rect x="3" y="19" width="18" height="2.5" rx="1" fill="#f4c542"/></svg>Five Crowns</h1>
     <div class="btns" id="playBtns">
       <button class="ghost" id="hist">History</button>
-      <button class="ghost" id="add">Players</button>
+      <button class="ghost" id="add">+ Player</button>
       <button class="gold" id="new">New game</button>
     </div>
     <div class="btns" id="histBtns" hidden><button class="gold" id="back">Back to game</button></div>
@@ -150,7 +149,7 @@ button:disabled{opacity:.45;cursor:default}
       <div class="lead"><span id="ll">Leading</span><b id="ld" style="display:block">—</b><button class="gold inl" id="shb" hidden>Share result</button></div>
     </section>
     <div class="padbox"><table id="t"></table></div>
-    <p class="note" id="sv">Lowest total wins. Tap a name to rename.</p>
+    <p class="note" id="sv">Lowest total wins. Tap a name to rename, or drag it sideways to change the seating order.</p>
   </main>
 
   <main id="history" hidden>
@@ -171,12 +170,6 @@ button:disabled{opacity:.45;cursor:default}
   <div class="keys" id="keys"></div>
   <div class="tot"><span class="sum" id="sum">0</span><span class="chips" id="chips"></span><button class="soft" id="clr">Clear</button></div>
   <div class="use" id="use"></div>
-</div></div>
-<div class="sheet" id="ps"><div role="dialog" aria-label="Players">
-  <div class="shd"><h2>Players</h2><button class="gold" id="psx">Done</button></div>
-  <p class="ref">Put players in seating order so the deal goes round the table the right way. Scores move with each player.</p>
-  <div id="pl"></div>
-  <button class="soft" id="psa" style="width:100%;margin-top:12px">+ Add player</button>
 </div></div>
 <div class="dlg" id="sh"><div><p>Share result</p><pre id="shp"></pre><div class="btns"><button class="soft" id="shx">Close</button><button class="soft" id="shc">Copy</button><button class="gold" id="shs" hidden>Share…</button></div></div></div>
 <div class="dlg" id="dp"><div><p>Who’s dealing this round?</p><div class="btns" id="dpl" style="justify-content:flex-start;margin-bottom:12px"></div><div class="btns"><button class="soft" id="dpx">Cancel</button></div></div></div>
@@ -204,7 +197,7 @@ S.s=norm(S.s);
 const local=()=>{try{localStorage.setItem(LK,JSON.stringify({cur:S,hist:H}))}catch(e){}};
 let q=Promise.resolve();
 const MSG_ACC='Lowest total wins. Tap a name to rename. Games are saved to your account, so a refresh or another device picks up where you left off.';
-const MSG_DEV='Lowest total wins. Tap a name to rename.';
+const MSG_DEV='Lowest total wins. Tap a name to rename, or drag it sideways to change the seating order.';
 const enqueue=fn=>{q=q.then(fn).then(()=>{$('sv').textContent=MSG_ACC}).catch(e=>{if(e&&e.code!=='unavailable'&&e.code!=='resource_exhausted'){col=null;$('sv').textContent=MSG_DEV}})};
 const timers={},last={};
 function put(key,body){
@@ -311,36 +304,69 @@ t.addEventListener('click',e=>{
   const i=+d.dataset.del;
   ask(`Remove ${S.p[i]} and their scores?`,'Remove',()=>{S.p.splice(i,1);S.s.splice(i,1);if(i<(S.d0|0))S.d0--;S.d0=(S.d0|0)%S.p.length;render()});
 });
-/* ---------- players sheet ---------- */
-function drawPS(){
-  const n=S.p.length,cr=curRound(),dl=cr<11?dealer(cr):-1;
-  $('pl').innerHTML=S.p.map((nm,i)=>`<div class="prow"><span class="no">${i+1}</span><span class="nm">${esc(nm)}${i===dl?'<small>deals</small>':''}</span>`+
-    (i>0?`<button data-mv="${i}" data-d="-1" aria-label="Move ${esc(nm)} up">↑</button>`:'<span class="gap"></span>')+
-    (i<n-1?`<button data-mv="${i}" data-d="1" aria-label="Move ${esc(nm)} down">↓</button>`:'<span class="gap"></span>')+
-    (n>2?`<button data-rm="${i}" aria-label="Remove ${esc(nm)}">×</button>`:'<span class="gap"></span>')+`</div>`).join('');
-  $('psa').hidden=n>=8;
-}
-function movePlayer(i,j){
-  const n=S.p.length;if(j<0||j>=n)return;
-  const cr=curRound(),dl=dealer(cr);
-  [S.p[i],S.p[j]]=[S.p[j],S.p[i]];[S.s[i],S.s[j]]=[S.s[j],S.s[i]];
-  const nd=dl===i?j:dl===j?i:dl;
-  S.d0=((nd-cr)%n+n)%n;
-  render();drawPS();
-}
-$('add').onclick=()=>{drawPS();$('ps').classList.add('on');$('psx').focus()};
-$('psx').onclick=()=>$('ps').classList.remove('on');
-$('ps').onclick=e=>{if(e.target.id==='ps')$('ps').classList.remove('on')};
-$('pl').onclick=e=>{
-  const m=e.target.closest('[data-mv]');
-  if(m){const i=+m.dataset.mv,d=+m.dataset.d;movePlayer(i,i+d);const f=$('pl').querySelector(`[data-mv="${i+d}"][data-d="${d}"]`)||$('pl').querySelector(`[data-mv="${i+d}"]`);if(f)f.focus();return}
-  const r=e.target.closest('[data-rm]');
-  if(r){const i=+r.dataset.rm;ask(`Remove ${S.p[i]} and their scores?`,'Remove',()=>{S.p.splice(i,1);S.s.splice(i,1);if(i<(S.d0|0))S.d0--;S.d0=(S.d0|0)%S.p.length;render();drawPS()})}
-};
-$('psa').onclick=()=>{
+$('add').onclick=()=>{
   if(S.p.length>=8)return;
-  S.p.push(`Player ${S.p.length+1}`);S.s.push(Array(11).fill(null));render();drawPS();
+  S.p.push(`Player ${S.p.length+1}`);S.s.push(Array(11).fill(null));render();
+  const ins=t.querySelectorAll('.pname');ins[ins.length-1].select();
 };
+
+/* ---------- drag headers to reorder ---------- */
+function moveTo(i,j){
+  const n=S.p.length;if(i===j||j<0||j>=n)return;
+  const cr=curRound(),dl=dealer(cr);
+  const order=[...Array(n).keys()];const [x]=order.splice(i,1);order.splice(j,0,x);
+  S.p=order.map(k=>S.p[k]);S.s=order.map(k=>S.s[k]);
+  S.d0=((order.indexOf(dl)-cr)%n+n)%n;
+  render();
+}
+let drag=null,eatClick=0;
+const colCells=k=>[...t.rows].map(r=>r.cells[k+1]).filter(Boolean);
+t.addEventListener('pointerdown',e=>{
+  const th=e.target.closest('thead th');
+  if(!th||th.classList.contains('rd')||e.target.closest('button')||e.button>0)return;
+  const i=th.cellIndex-1;
+  drag={i,j:i,x0:e.clientX,y0:e.clientY,on:false,id:e.pointerId,th};
+});
+t.addEventListener('pointermove',e=>{
+  if(!drag||e.pointerId!==drag.id)return;
+  const dx=e.clientX-drag.x0,dy=e.clientY-drag.y0;
+  if(!drag.on){
+    if(Math.abs(dy)>10&&Math.abs(dy)>Math.abs(dx)){drag=null;return}
+    if(Math.abs(dx)<8)return;
+    drag.on=true;
+    try{drag.th.setPointerCapture(e.pointerId)}catch(_){}
+    if(document.activeElement)document.activeElement.blur();
+    const hs=[...t.tHead.rows[0].cells].slice(1);
+    drag.rects=hs.map(c=>c.getBoundingClientRect());
+    drag.cols=hs.map((_,k)=>colCells(k));
+    drag.cols[drag.i].forEach(c=>c.classList.add('lift'));
+    t.classList.add('dragging');
+  }
+  e.preventDefault();
+  const R0=drag.rects,i=drag.i,w=R0[i].width;
+  const min=R0[0].left-R0[i].left,max=R0[R0.length-1].left-R0[i].left;
+  const off=Math.max(min,Math.min(max,dx));
+  const cx=R0[i].left+w/2+off;
+  let j=R0.findIndex(r=>cx<r.right);if(j<0)j=R0.length-1;
+  drag.j=j;
+  drag.cols.forEach((cells,k)=>{
+    let tx=0;
+    if(k===i)tx=off;else if(i<j&&k>i&&k<=j)tx=-w;else if(i>j&&k<i&&k>=j)tx=w;
+    cells.forEach(c=>c.style.transform=tx?`translateX(${tx}px)`:'');
+  });
+});
+function endDrag(e){
+  if(!drag||(e&&e.pointerId!==drag.id))return;
+  const d=drag;drag=null;
+  if(!d.on)return;
+  eatClick=Date.now();
+  t.classList.remove('dragging');
+  d.cols.flat().forEach(c=>{c.style.transform='';c.classList.remove('lift')});
+  moveTo(d.i,d.j);
+}
+t.addEventListener('pointerup',endDrag);
+t.addEventListener('pointercancel',endDrag);
+t.addEventListener('click',e=>{if(Date.now()-eatClick<400){e.preventDefault();e.stopPropagation();if(document.activeElement)document.activeElement.blur()}},true);
 $('new').onclick=()=>{
   const start=()=>{stopConfetti();S=fresh([...S.p],((S.d0|0)+1)%S.p.length);S.s=norm(S.s);render();scrollTo(0,0)};
   if(S.done||!S.s.some(a=>a.some(ok)))return start();
